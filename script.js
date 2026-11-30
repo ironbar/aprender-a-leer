@@ -10,7 +10,7 @@ let lastSyllable = null;
 let isSamplingCooldownActive = false;
 let samplingCooldownTimeoutId = null;
 let samplingCount = 0;
-let isWritingCanvasEnabled = true;
+let isWritingCanvasEnabled = false;
 let readingSpeedMultiplier = 0.6;
 const writingCanvasInstances = new Map();
 let writingLineWidthMultiplier = 1;
@@ -113,43 +113,39 @@ function isInteractionDisabled() {
 }
 
 // Adaptive text sizing
-function adjustTextSize(displayElement) {
+function adjustTextSize(displayElement, randomizeFont = true) {
     const displayArea = displayElement.closest('.display-area');
     const text = displayElement.textContent;
 
     // Get container dimensions
     const containerWidth = displayArea.clientWidth;
     const containerHeight = displayArea.clientHeight;
+    if (!containerWidth || !containerHeight) {
+        return;
+    }
     const textLength = text.length;
     
     // Estimate character width as a fraction of font size (average is ~0.6 for most fonts)
     const charWidthRatio = 0.6;
     
-    let fontSize;
-    
-    if (containerHeight < containerWidth) {
-        // Landscape: height is limiting factor initially
-        // Font size based on height, but reduce if text is too wide
-        const maxFontFromHeight = containerHeight * 0.7;
-        const maxFontFromWidth = containerWidth * 0.7 / (textLength * charWidthRatio);
-        fontSize = Math.min(maxFontFromHeight, maxFontFromWidth);
-    } else {
-        // Portrait or square: width is limiting factor
-        // Font size proportional to width divided by text length
-        fontSize = containerWidth *0.7 / (textLength * charWidthRatio);
-    }
-    
+    // Fit both dimensions, including when the writing panel changes the layout.
+    const readingOnly = displayArea.closest('.interaction-area.writing-disabled');
+    const sizeRatio = readingOnly && textLength === 1 ? 0.9 : 0.7;
+    const maxFontFromHeight = containerHeight * sizeRatio;
+    const maxFontFromWidth = containerWidth * sizeRatio / (Math.max(textLength, 1) * charWidthRatio);
+    let fontSize = Math.min(maxFontFromHeight, maxFontFromWidth);
+
     // Apply minimum constraint
     fontSize = Math.max(fontSize, 32);
     
     displayElement.style.fontSize = `${fontSize}px`;
     
     // Apply random font
-    const selectedFont = getRandomElement(fonts);
-    displayElement.style.fontFamily = selectedFont;
-    
-    // Log the text and font
-    console.log(`Text: "${text}" | Font: ${selectedFont}`);
+    if (randomizeFont) {
+        const selectedFont = getRandomElement(fonts);
+        displayElement.style.fontFamily = selectedFont;
+        console.log(`Text: "${text}" | Font: ${selectedFont}`);
+    }
 }
 
 function setWritingCanvasEnabled(enabled) {
@@ -510,6 +506,16 @@ updateCaseToggleLabel();
 initializeSettingsMenu();
 setWritingCanvasEnabled(isWritingCanvasEnabled);
 initializeWritingCanvases();
+
+// Refit letters on menu toggles, tab changes and viewport resizing without changing fonts.
+const readingAreaResizeObserver = new ResizeObserver((entries) => {
+    entries.forEach(({ target }) => {
+        adjustTextSize(target.querySelector('.letter-display'), false);
+    });
+});
+interactionAreas.forEach((area) => {
+    readingAreaResizeObserver.observe(area.querySelector('.display-area'));
+});
 
 caseToggle.addEventListener('click', () => {
     isUpperCase = !isUpperCase;
